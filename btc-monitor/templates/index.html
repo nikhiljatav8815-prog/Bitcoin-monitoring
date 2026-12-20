@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Bitcoin Traffic Monitor</title>
+<style>
+:root {
+  --bg:#090d14; --panel:#0e1520; --raised:#121b28; --line:#253247;
+  --ink:#edf3fb; --muted:#9aaec4; --cyan:#70e5ff;
+  --high:#ff829b; --medium:#ffc269; --low:#6de8b4;
+  --mono:ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 "Segoe UI",system-ui,sans-serif }
+button,input,select { font:inherit }
+button,select { cursor:pointer }
+button { color:inherit }
+:focus-visible { outline:2px solid var(--cyan); outline-offset:3px }
+[hidden] { display:none !important }
+h1,h2,h3,p { margin:0 }
+h2 { font-size:19px; letter-spacing:-.025em }
+h3 { font-size:15px }
+.muted { color:var(--muted) }
+.mono { font-family:var(--mono) }
+.wrap { width:min(1440px,100%); margin:auto; padding-inline:clamp(16px,4vw,56px) }
+.top { border-bottom:1px solid var(--line); background:#0b111b }
+.top .wrap { min-height:66px; display:flex; gap:14px; flex-wrap:wrap; justify-content:space-between; align-items:center; padding-block:10px }
+.brand,.toolbar,.state,.heading,.controls,.legend { display:flex; align-items:center; gap:10px }
+.brand { font-weight:700; letter-spacing:.01em }
+.brand-icon { display:grid; place-items:center; width:34px; height:34px; font-size:24px; color:var(--cyan); background:#112735; border:1px solid #255368; border-radius:10px }
+.toolbar { flex-wrap:wrap }
+.state { font:12px var(--mono); color:var(--muted) }
+.dot { display:inline-block; width:8px; height:8px; flex:none; border-radius:50%; background:currentColor }
+.state .dot { color:var(--medium); box-shadow:0 0 12px currentColor }
+.state.live .dot { color:var(--low) }
+.state.offline .dot { color:var(--high) }
+.button { min-height:36px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; background:var(--raised); font-size:13px; font-weight:600 }
+.button:hover { border-color:#78b7cc; background:#1b2d3b }
+.button:disabled { cursor:wait; opacity:.65 }
+.primary { background:var(--cyan); border-color:var(--cyan); color:#071420 }
+.primary:hover { background:#a2efff; color:#071420 }
+.icon { width:36px; padding:0; font-size:17px }
+main.wrap { padding-block:28px 40px }
+.hero { position:relative; display:flex; align-items:center; isolation:isolate; min-height:217px; overflow:hidden; padding:26px clamp(19px,4vw,45px); border:1px solid #263c53; border-radius:18px; background:radial-gradient(ellipse at 77% 52%,#142f49,transparent 57%),linear-gradient(110deg,#101825,#0e1827) }
+.hero-copy { position:relative; z-index:1; max-width:680px; width:68% }
+.hero h1 { font-size:clamp(31px,5.1vw,65px); letter-spacing:-.075em; line-height:1.04; margin-bottom:13px }
+.hero p { font-size:clamp(13px,1.4vw,15px); max-width:475px; color:#acc0d5 }
+.hero canvas { position:absolute; inset:0 0 0 auto; width:63%; height:100%; pointer-events:none; opacity:.93; mask-image:linear-gradient(90deg,transparent 0%,black 36%) }
+.stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-block:16px }
+.stat { display:grid; gap:6px; padding:13px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel) }
+.stat span { font-size:12px; color:var(--muted) }
+.stat strong { font:700 clamp(22px,3vw,29px)/1.15 var(--mono) }
+.high { color:var(--high) } .medium { color:var(--medium) } .low { color:var(--low) }
+.dashboard { display:grid; grid-template-columns:minmax(300px,.82fr) minmax(0,1.55fr); gap:16px; align-items:start }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:15px; min-width:0; overflow:hidden }
+.heading { justify-content:space-between; flex-wrap:wrap; padding:15px 17px; border-bottom:1px solid var(--line) }
+.count { color:var(--cyan); font:12px var(--mono); padding:3px 7px; border-radius:6px; background:#132837 }
+.panel-heading { display:flex; align-items:center; gap:9px }
+.filters { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:12px 14px }
+.filters input,.filters select,.wallet-picker select { width:100%; min-width:0; color:var(--ink); background:#0a111c; border:1px solid var(--line); border-radius:8px; padding:7px 9px; font-size:13px }
+.filters input::placeholder { color:var(--muted) }
+.wallet-picker { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:10px; padding:10px 15px; border-bottom:1px solid var(--line) }
+.wallet-picker label { color:var(--muted); font-size:13px }
+.wallet-picker select { font-family:var(--mono); text-overflow:ellipsis }
+.wallet-picker select:disabled { cursor:default; color:var(--muted) }
+.scroll { overflow:auto }
+.alert-scroll { max-height:490px }
+table { width:100%; border-collapse:collapse; text-align:left }
+th,td { padding:11px 13px; border-bottom:1px solid var(--line) }
+th { color:var(--muted); font-size:12px; font-weight:600; white-space:nowrap }
+.alerts th:first-child,.alerts td:first-child { padding-left:16px }
+.alerts td { font-size:13px }
+.alerts tr:last-child td { border-bottom:0 }
+.alerts tbody tr[data-wallet] { cursor:pointer }
+.alerts tbody tr[data-wallet]:hover,.alerts tr.selected { background:#142a3b }
+.alerts tr.selected td:first-child { box-shadow:inset 3px 0 var(--cyan) }
+.wallet-button { padding:3px 0; border:0; background:none; color:var(--ink); text-align:left; font:12px var(--mono); white-space:nowrap }
+.risk { display:grid; justify-items:start; gap:3px; font:12px var(--mono) }
+.track { display:block; width:43px; height:3px; border-radius:3px; background:#283746 }
+.track span { display:block; height:100%; border-radius:inherit; background:currentColor }
+.badge { display:inline-flex; align-items:center; gap:5px; padding:3px 7px; border-radius:6px; border:1px solid color-mix(in srgb,currentColor 28%,transparent); background:color-mix(in srgb,currentColor 8%,transparent); font-size:11px; font-weight:700; white-space:nowrap }
+.badge .dot,.legend .dot { width:6px; height:6px }
+.empty { color:var(--muted); padding:22px 16px; text-align:center }
+.scene { position:relative; overflow:hidden; background:radial-gradient(ellipse at center,#122744,#080f1c 76%); min-height:345px }
+#network { display:block; width:100%; height:clamp(345px,35vw,460px); cursor:grab; touch-action:pan-y }
+#network.grabbed { cursor:grabbing; touch-action:none }
+.scene-info { position:absolute; left:13px; top:12px; background:#0b1423e6; border:1px solid #30445d; border-radius:7px; padding:5px 8px; color:var(--muted); font:11px var(--mono); pointer-events:none }
+#graph-empty { position:absolute; inset:44% 14px auto; text-align:center; color:var(--muted); pointer-events:none }
+.tooltip { position:absolute; max-width:calc(100% - 16px); padding:6px 9px; color:var(--ink); background:#101b2b; border:1px solid #456681; border-radius:7px; font:11px/1.4 var(--mono); overflow-wrap:anywhere; pointer-events:none }
+.legend { flex-wrap:wrap; justify-content:space-between; padding:9px 15px; border-top:1px solid var(--line); color:var(--muted); font-size:11px; gap:6px 12px }
+.legend div { display:flex; gap:10px; flex-wrap:wrap }
+.legend span { display:inline-flex; align-items:center; gap:5px }
+.detail { margin-top:16px }
+.detail-body { padding:15px 17px }
+#address { font:12px/1.5 var(--mono); color:var(--cyan); overflow-wrap:anywhere }
+#reasons { color:var(--muted); padding-left:19px; margin:8px 0 0 }
+#reasons li+li { margin-top:5px }
+.tx { margin-top:16px }
+.tx td { font:12px var(--mono); white-space:nowrap }
+.tx .scroll { max-height:330px }
+#notice { padding:10px 12px; margin:0 0 15px; background:var(--raised); border:1px solid var(--line); border-radius:8px; color:var(--muted); white-space:pre-wrap }
+#notice.error { color:var(--high) }
+dialog { width:min(450px,calc(100% - 30px)); padding:20px; color:var(--ink); background:var(--panel); border:1px solid #39516b; border-radius:14px }
+dialog::backdrop { background:#050910bc; backdrop-filter:blur(4px) }
+dialog h2 { margin-bottom:7px }
+dialog p { margin:0 0 13px }
+dialog input { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; background:#0a111c }
+dialog .toolbar { margin-top:16px; justify-content:flex-end }
+@media(max-width:850px) { .dashboard { grid-template-columns:minmax(0,1fr) } .alert-scroll { max-height:295px } }
+@media(max-width:520px) {
+  .stats { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .hero { min-height:188px } .hero-copy { width:85% } .hero canvas { opacity:.46; width:78% }
+  .heading { padding-inline:12px } .controls { gap:4px } .button { padding-inline:8px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .panel,.stat,.hero { animation:enter .45s ease-out both }
+  .stat:nth-child(2) { animation-delay:.04s } .stat:nth-child(3) { animation-delay:.08s } .stat:nth-child(4) { animation-delay:.12s }
+  @keyframes enter { from { opacity:0; transform:translateY(7px) } to { opacity:1; transform:translateY(0) } }
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand"><span class="brand-icon" aria-hidden="true">₿</span> Bitcoin Traffic Monitor</div>
+  <div class="toolbar">
+    <span class="state" id="source" role="status"><i class="dot"></i><span>Connecting…</span></span>
+    <button class="button" id="refresh" type="button">Refresh</button>
+    <button class="button primary" id="open-upload" type="button">↑ Upload dataset</button>
+  </div>
+</div></header>
+<main class="wrap">
+  <section class="hero">
+    <canvas id="hero-visual" aria-hidden="true"></canvas>
+    <div class="hero-copy"><h1>Bitcoin Traffic Monitor</h1><p>Explore wallet anomalies and transaction connections. Risk scores are investigative leads and require further review.</p></div>
+  </section>
+  <section class="stats" aria-label="Alert summary">
+    <div class="stat"><span>Total alerts</span><strong id="total">—</strong></div>
+    <div class="stat"><span>High severity</span><strong class="high" id="high">—</strong></div>
+    <div class="stat"><span>Medium severity</span><strong class="medium" id="medium">—</strong></div>
+    <div class="stat"><span>Low severity</span><strong class="low" id="low">—</strong></div>
+  </section>
+  <p id="notice" role="status" hidden></p>
+  <div class="dashboard">
+    <section class="panel alerts" aria-labelledby="alerts-heading">
+      <div class="heading"><div class="panel-heading"><h2 id="alerts-heading">Wallet alerts</h2><span class="count" id="visible-count" aria-label="Visible alerts">0</span></div></div>
+      <div class="filters">
+        <input type="search" id="search" placeholder="Search wallet address" aria-label="Search wallet address">
+        <select id="severity" aria-label="Filter by severity"><option value="">All severities</option><option>High</option><option>Medium</option><option>Low</option></select>
+      </div>
+      <div class="scroll alert-scroll"><table><thead><tr><th>Wallet</th><th>Risk</th><th>Severity</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="3" class="empty">Loading alerts…</td></tr></tbody></table></div>
+    </section>
+    <div>
+      <section class="panel" aria-labelledby="network-heading">
+        <div class="heading"><h2 id="network-heading">Wallet network</h2><div class="controls">
+          <button class="button icon" id="zoom-out" type="button" aria-label="Zoom out">−</button>
+          <button class="button icon" id="zoom-in" type="button" aria-label="Zoom in">+</button>
+          <button class="button" id="reset" type="button">Reset view</button>
+          <button class="button" id="rotate" type="button" aria-pressed="false">Auto-rotate</button>
+        </div></div>
+        <div class="wallet-picker">
+          <label for="wallet-select">Select wallet</label>
+          <select id="wallet-select" disabled><option value="">Loading wallets…</option></select>
+        </div>
+        <div id="scene" class="scene">
+          <canvas id="network" tabindex="0" aria-label="Interactive 3D wallet network. Drag or use the arrow keys to rotate."></canvas>
+          <div id="graph-summary" class="scene-info" hidden></div>
+          <p id="graph-empty">Select a wallet to explore its connections.</p>
+          <div id="tooltip" class="tooltip" hidden></div>
+        </div>
+        <div class="legend"><div><span class="high"><i class="dot"></i>High</span><span class="medium"><i class="dot"></i>Medium</span><span class="low"><i class="dot"></i>Low</span><span style="color:var(--cyan)"><i class="dot"></i>Selected</span></div><span>Drag or use arrow keys to orbit</span></div>
+      </section>
+      <section class="panel detail" aria-labelledby="detail-heading">
+        <div class="heading"><h2 id="detail-heading">Wallet details</h2><span class="badge" id="detail-risk" hidden></span></div>
+        <div class="detail-body">
+          <p id="detail-state" class="muted" role="status">Select a wallet to see why it was flagged.</p>
+          <div id="detail-content" hidden>
+            <p id="address"></p><h3 style="margin-top:12px">Why this wallet was flagged</h3><ul id="reasons"></ul>
+          </div>
+        </div>
+      </section>
+      <section class="panel tx" id="tx-panel" aria-labelledby="tx-heading" hidden>
+        <div class="heading"><h2 id="tx-heading">Transactions</h2><span class="muted" id="tx-count"></span></div>
+        <div class="scroll" tabindex="0" aria-label="Wallet transaction table"><table><thead><tr><th>TXID</th><th>From</th><th>To</th><th>BTC</th></tr></thead><tbody id="tx-rows"></tbody></table></div>
+      </section>
+    </div>
+  </div>
+</main>
+<dialog id="upload-dialog" aria-labelledby="upload-heading">
+  <form id="upload-form">
+    <h2 id="upload-heading">Upload transaction data</h2>
+    <p class="muted">Choose a CSV, JSON, or XML dataset to analyze with the connected backend.</p>
+    <input id="file" type="file" accept=".csv,.json,.xml" aria-label="Transaction dataset" required>
+    <p id="upload-status" class="muted" role="status" style="margin:8px 0 0"></p>
+    <div class="toolbar"><button class="button" id="cancel" type="button">Cancel</button><button class="button primary" id="submit" type="submit">Analyze dataset</button></div>
+  </form>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+const palette = {High:'#ff829b', Medium:'#ffc269', Low:'#6de8b4'};
+const severityOf = risk => risk >= 70 ? 'High' : risk >= 40 ? 'Medium' : 'Low';
+const score = value => Math.max(0, Math.min(100, Number(value) || 0));
+const short = value => value.length > 20 ? value.slice(0,10) + '…' + value.slice(-7) : value;
+const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const format = value => Number(value).toLocaleString('en-US', {maximumFractionDigits:8});
+const examples = [
+  ['demo-btc-a47f2c8e1d9b30177c4e',94], ['demo-btc-b139aedfd2a71bf81984',82],
+  ['demo-btc-e8f7c24f780dec42b331',75], ['demo-btc-c30213f71b5bc12ad66e',63],
+  ['demo-btc-5dfe641e0aabb23301fd',51], ['demo-btc-9aa10c18270a52d74ea0',43],
+  ['demo-btc-47ed2faf220bd89f9d23',33], ['demo-btc-2e8d2d9567c99e48b772',18]
+].map(([wallet,risk]) => ({wallet,risk,severity:severityOf(risk)}));
+let alerts = [], source = null, selected = null, alertRequest = 0, walletRequest = 0;
+function demoWallet(wallet) {
+  const root = examples.find(item => item.wallet === wallet);
+  const neighbors = examples.filter(item => item !== root).map(a => ({id:a.wallet,risk:a.risk}));
+  neighbors.push(...[18,51,26,73,34,11,56].map((risk,i) => ({id:'demo-peer-' + (i + 1),risk})));
+  const txs = [];
+  const edges = neighbors.map((node,i) => {
+    const [s,t] = i % 3 === 0 ? [wallet,node.id] : [node.id,wallet];
+    const n = 1 + (i * 3) % 5, amount = (i + 2) * (root.risk / 1600);
+    for (let j = 0; j < n; j++) txs.push({txid:'demo-tx-' + (i + 1) + '-' + (j + 1),src:s,dst:t,amt:amount});
+    return {s,t,n,amt:amount * n};
+  });
+  const reasons = {
+    High:['Transaction activity exceeded the sample baseline.', 'Several counterparties also have elevated risk scores.'],
+    Medium:['Counterparty concentration was above the sample baseline.'],
+    Low:['A small change in transfer volume was observed in the sample data.']
+  };
+  return {risk:root.risk,reasons:reasons[root.severity],nodes:[{id:wallet,risk:root.risk}, ...neighbors],edges,txs};
+}
+async function api(path, options) {
+  if (location.protocol === 'file:') throw new Error('Open this dashboard through your Bitcoin monitor server to use the dataset API.');
+  const response = await fetch(path, options);
+  const type = response.headers.get('content-type') || '';
+  const data = type.includes('json') ? await response.json() : null;
+  if (!response.ok) throw new Error(data?.error || 'The server returned HTTP ' + response.status + '.');
+  if (data === null) throw new Error('The server did not return JSON from the monitor API.');
+  return data;
+}
+function setSource(mode) {
+  source = mode;
+  $('source').className = 'state ' + mode;
+  $('source').lastElementChild.textContent = {live:'API connected',demo:'Sample data',offline:'API unavailable'}[mode];
+}
+function notify(message = '', error = false) {
+  $('notice').textContent = message;
+  $('notice').hidden = !message;
+  $('notice').classList.toggle('error',error);
+}
+function renderAlerts() {
+  const term = $('search').value.trim().toLowerCase();
+  const severity = $('severity').value;
+  const matches = alerts.filter(a => (!severity || a.severity === severity) && a.wallet.toLowerCase().includes(term));
+  $('visible-count').textContent = matches.length;
+  $('total').textContent = alerts.length;
+  for (const level of Object.keys(palette)) {
+    $(level.toLowerCase()).textContent = alerts.filter(a => a.severity === level).length;
+  }
+  $('rows').innerHTML = matches.length ? matches.map(a => {
+    const wallet = escapeHTML(a.wallet), style = a.severity.toLowerCase();
+    return '<tr data-wallet="' + wallet + '"><td><button type="button" class="wallet-button" title="' + wallet + '" aria-label="View wallet ' + wallet + '">' + escapeHTML(short(a.wallet)) +
+      '</button></td><td><div class="risk ' + style + '">' + a.risk + '<span class="track" aria-hidden="true"><span style="width:' + a.risk + '%"></span></span></div></td>' +
+      '<td><span class="badge ' + style + '"><i class="dot"></i>' + a.severity + '</span></td></tr>';
+  }).join('') : '<tr><td colspan="3" class="empty">' + (alerts.length ? 'No alerts match these filters.' : 'No alerts yet. Upload a dataset to begin.') + '</td></tr>';
+  highlight();
+}
+function highlight() {
+  $('wallet-select').value = selected ?? '';
+  for (const row of $('rows').querySelectorAll('[data-wallet]')) {
+    const active = row.dataset.wallet === selected;
+    row.classList.toggle('selected', active);
+    if (active) row.firstElementChild.firstElementChild.setAttribute('aria-current','true');
+    else row.firstElementChild.firstElementChild.removeAttribute('aria-current');
+  }
+}
+async function loadAlerts({requireLive = false, retain = true} = {}) {
+  const request = ++alertRequest;
+  $('refresh').disabled = true;
+  try {
+    const data = await api('/api/alerts?severity=');
+    if (!Array.isArray(data)) throw new Error('Unexpected alert data from the monitor API.');
+    if (request !== alertRequest) return;
+    if (!retain || source === 'demo') selected = null;
+    alerts = data.filter(a => a && typeof a.wallet === 'string').map(a => {
+      const risk = score(a.risk);
+      return {wallet:a.wallet,risk,severity:Object.hasOwn(palette,a.severity) ? a.severity : severityOf(risk)};
+    }).sort((a,b) => b.risk - a.risk);
+    setSource('live');
+    notify();
+  } catch (error) {
+    if (request !== alertRequest) return;
+    if (requireLive) throw error;
+    if (source === 'live' || source === 'offline') {
+      setSource('offline');
+      notify('Could not refresh alerts. The last loaded dataset is still displayed. ' + error.message, true);
+      return;
+    }
+    setSource('demo');
+    alerts = examples;
+    notify('Showing sample data. Open the dashboard through your Bitcoin monitor server to analyze your own dataset.');
+  } finally {
+    if (request === alertRequest) $('refresh').disabled = false;
+  }
+  const picker = $('wallet-select');
+  const placeholder = alerts.length ? 'Choose a wallet' : 'No wallets available';
+  picker.innerHTML = '<option value="" disabled>' + placeholder + '</option>' + alerts.map(a => {
+    const wallet = escapeHTML(a.wallet);
+    return '<option value="' + wallet + '">' + wallet + ' · Risk ' + a.risk + ' (' + a.severity + ')</option>';
+  }).join('');
+  picker.disabled = alerts.length === 0;
+  renderAlerts();
+  const wallet = alerts.find(a => a.wallet === selected) || alerts[0];
+  if (wallet) showWallet(wallet.wallet);
+  else {
+    ++walletRequest;
+    selected = null;
+    clearDetails('Select a wallet to see why it was flagged.');
+    setGraph([],[],null);
+  }
+}
+function clearDetails(message) {
+  $('detail-state').hidden = !message;
+  $('detail-state').textContent = message;
+  $('detail-content').hidden = true;
+  $('detail-risk').hidden = true;
+  $('tx-panel').hidden = true;
+}
+async function showWallet(wallet) {
+  selected = wallet;
+  const request = ++walletRequest;
+  highlight();
+  clearDetails('Loading wallet details…');
+  setGraph([],[],null,'Loading wallet connections…');
+  try {
+    const d = source === 'demo' ? demoWallet(wallet) : await api('/api/wallet/' + encodeURIComponent(wallet));
+    if (request !== walletRequest) return;
+    if (!d || !Array.isArray(d.nodes) || !Array.isArray(d.edges) || !Array.isArray(d.txs) || !Array.isArray(d.reasons)) {
+      throw new Error('Unexpected wallet data from the monitor API.');
+    }
+    const risk = score(d.risk);
+    $('detail-state').hidden = true;
+    $('detail-content').hidden = false;
+    $('detail-risk').hidden = false;
+    $('detail-risk').textContent = 'Risk ' + risk + ' / 100';
+    $('detail-risk').className = 'badge ' + severityOf(risk).toLowerCase();
+    $('address').textContent = wallet;
+    $('reasons').innerHTML = d.reasons.length ? d.reasons.map(r => '<li>' + escapeHTML(r) + '</li>').join('') : '<li>No reasons were returned for this wallet.</li>';
+    $('tx-panel').hidden = false;
+    const txs = d.txs.slice(0,50);
+    $('tx-count').textContent = txs.length === 50 ? 'First 50' : txs.length + ' shown';
+    $('tx-rows').innerHTML = txs.length ? txs.map(t => '<tr>' +
+      [t.txid,t.src,t.dst].map(v => '<td title="' + escapeHTML(v) + '">' + escapeHTML(short(String(v ?? ''))) + '</td>').join('') +
+      '<td>' + escapeHTML(format(t.amt)) + '</td></tr>').join('') : '<tr><td colspan="4" class="empty">No transactions returned.</td></tr>';
+    setGraph([...d.nodes,{id:wallet,risk}],d.edges,wallet);
+  } catch (error) {
+    if (request !== walletRequest) return;
+    clearDetails('Could not load wallet details. ' + error.message);
+    setGraph([],[],null,'Wallet connections unavailable.');
+  }
+}
+$('rows').addEventListener('click', event => {
+  const row = event.target.closest('[data-wallet]');
+  if (row) showWallet(row.dataset.wallet);
+});
+$('wallet-select').addEventListener('change', event => {
+  if (event.target.value) showWallet(event.target.value);
+});
+$('search').addEventListener('input',renderAlerts);
+$('severity').addEventListener('change',renderAlerts);
+$('refresh').addEventListener('click',() => loadAlerts());
+let uploading = false;
+$('open-upload').onclick = () => { $('upload-status').textContent = ''; $('upload-dialog').showModal(); };
+$('cancel').onclick = () => $('upload-dialog').close();
+$('upload-dialog').addEventListener('cancel', event => { if (uploading) event.preventDefault(); });
+$('upload-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (uploading) return;
+  const file = $('file').files[0];
+  if (!file || !/\.(csv|json|xml)$/i.test(file.name)) {
+    $('upload-status').textContent = 'Select a CSV, JSON, or XML file.';
+    return;
+  }
+  let uploaded = false;
+  uploading = true;
+  $('submit').disabled = $('cancel').disabled = $('refresh').disabled = true;
+  $('upload-status').textContent = 'Analyzing dataset…';
+  try {
+    const body = new FormData();
+    body.append('file',file);
+    await api('/api/upload',{method:'POST',body});
+    uploaded = true;
+    await loadAlerts({requireLive:true,retain:false});
+    $('upload-dialog').close();
+    $('upload-form').reset();
+    notify('Dataset analyzed. ' + alerts.length + (alerts.length === 1 ? ' wallet alert.' : ' wallet alerts.'));
+  } catch (error) {
+    $('upload-status').textContent = uploaded
+      ? 'Dataset uploaded. Could not refresh alerts. Close this window and try Refresh. ' + error.message
+      : 'Upload failed. ' + error.message;
+  } finally {
+    uploading = false;
+    $('submit').disabled = $('cancel').disabled = $('refresh').disabled = false;
+  }
+});
+const network = $('network');
+const hero = $('hero-visual');
+const ctx = network.getContext('2d');
+const banner = hero.getContext('2d');
+const view = {yaw:-.36,pitch:.30,zoom:1};
+let graph = {nodes:[],edges:[]}, targets = [], rotate = !motion.matches, pointer = null, dirty = true;
+const TAU = Math.PI * 2;
+function fit(canvas, context) {
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  const ratio = Math.min(devicePixelRatio || 1,2);
+  const pixels = [Math.round(width * ratio),Math.round(height * ratio)];
+  if (canvas.width !== pixels[0] || canvas.height !== pixels[1]) {
+    [canvas.width, canvas.height] = pixels;
+  }
+  context.setTransform(ratio,0,0,ratio,0,0);
+  context.clearRect(0,0,width,height);
+  return [width,height];
+}
+function project(point, view, cx, cy, scale) {
+  const a = Math.cos(view.yaw), b = Math.sin(view.yaw);
+  const c = Math.cos(view.pitch), d = Math.sin(view.pitch);
+  const x = point.x * a + point.z * b;
+  const z = point.z * a - point.x * b;
+  const y = point.y * c - z * d;
+  const depth = point.y * d + z * c;
+  const perspective = 4.5 / (4.5 - depth);
+  return {x:cx + x * scale * perspective,y:cy + y * scale * perspective,depth,perspective};
+}
+function line(context, a, b) {
+  context.beginPath();
+  context.moveTo(a.x,a.y);
+  context.lineTo(b.x,b.y);
+  context.stroke();
+}
+function circle(context, x, y, radius) {
+  context.beginPath();
+  context.arc(x,y,radius,0,TAU);
+}
+function drawBanner(time) {
+  if (!banner) return;
+  const [w,h] = fit(hero,banner);
+  const cx = w * .66, cy = h * .50, radius = Math.min(h * .30,w * .31);
+  const phase = motion.matches ? 0 : time * .0009;
+  const angle = .5 + Math.sin(phase) * .34;
+  const turn = {yaw:angle,pitch:-.23 + Math.cos(phase) * .11};
+  const point = (x,y,z) => project({x,y,z},turn,cx,cy,radius);
+  for (let orbit = 0; orbit < 4; orbit++) {
+    banner.strokeStyle = 'rgba(104,192,249,' + (.29 - orbit * .047) + ')';
+    banner.beginPath();
+    banner.ellipse(cx,cy,radius * (1.45 + orbit * .37),radius * (.42 + orbit * .14),-.52,0,TAU);
+    banner.stroke();
+    const theta = phase + 1.8 * orbit;
+    const x = radius * (1.45 + orbit * .37) * Math.cos(theta);
+    const y = radius * (.42 + orbit * .14) * Math.sin(theta);
+    banner.fillStyle = orbit % 2 ? '#70e5ff' : '#b8ebff';
+    circle(banner,cx + x * Math.cos(.52) + y * Math.sin(.52),cy - x * Math.sin(.52) + y * Math.cos(.52),2.1);
+    banner.fill();
+  }
+  function coinPath(z,r) {
+    banner.beginPath();
+    for(let i = 0; i <= 64; i++) {
+      const a = i * TAU / 64, p = point(Math.cos(a) * r,Math.sin(a) * r,z);
+      if (i) banner.lineTo(p.x,p.y);
+      else banner.moveTo(p.x,p.y);
+    }
+    banner.closePath();
+  }
+  for (let i = 0; i < 12; i++) {
+    const z = -.24 + i * .022;
+    coinPath(z,1);
+    banner.fillStyle = i % 4 === 0 ? '#3986ab' : '#24546d';
+    banner.fill();
+    banner.strokeStyle = '#3c7894';
+    banner.stroke();
+  }
+  const face = .045;
+  coinPath(face,1);
+  const glow = banner.createLinearGradient(cx-radius,cy-radius,cx+radius,cy+radius);
+  glow.addColorStop(0,'#79d8ff'); glow.addColorStop(.34,'#1d678b'); glow.addColorStop(1,'#0d2644');
+  banner.fillStyle = glow;
+  banner.fill();
+  banner.strokeStyle = '#92e5ff';
+  banner.stroke();
+  coinPath(face,.84);
+  banner.fillStyle = '#112c49cc'; banner.fill(); banner.stroke();
+  banner.strokeStyle = '#69b8dc';
+  for (let i = 0; i < 30; i++) {
+    const a = TAU * i / 30, c = Math.cos(a), s = Math.sin(a);
+    line(banner,point(c * .88,s * .88,face),point(c * .94,s * .94,face));
+  }
+  const center = point(0,0,face), right = point(1,0,face), down = point(0,1,face);
+  banner.save();
+  banner.transform((right.x-center.x)/radius,(right.y-center.y)/radius,(down.x-center.x)/radius,(down.y-center.y)/radius,center.x,center.y);
+  banner.fillStyle = '#c0f2ff'; banner.textAlign = 'center'; banner.textBaseline = 'middle';
+  banner.font = '600 ' + radius * 1.26 + 'px system-ui';
+  banner.fillText('₿',0,radius * .03);
+  banner.restore();
+}
+function setGraph(nodes, edges, root, message = 'Select a wallet to explore its connections.') {
+  const unique = new Map();
+  for (const node of nodes) {
+    if (node && typeof node.id === 'string') unique.set(node.id,node);
+  }
+  const neighbors = [...unique.values()].filter(n => n.id !== root);
+  graph = {nodes:[],edges:[]};
+  if (root !== null) {
+    graph.nodes.push({...unique.get(root),root:true,x:0,y:0,z:0});
+    neighbors.forEach((node,i) => {
+      const theta = i * Math.PI * (3 - Math.sqrt(5));
+      const y = neighbors.length === 1 ? 0 : 1 - 2 * (i + .5) / neighbors.length;
+      const ring = Math.sqrt(1 - y * y), radius = 1.12 + (i % 4) * .13;
+      graph.nodes.push({...node,x:radius * ring * Math.cos(theta),y:radius * y,z:radius * ring * Math.sin(theta)});
+    });
+    graph.edges = edges.filter(e => e && unique.has(e.s) && unique.has(e.t));
+  }
+  $('graph-empty').hidden = root !== null;
+  $('graph-empty').textContent = message;
+  $('graph-summary').hidden = root === null;
+  $('graph-summary').textContent = neighbors.length + (neighbors.length === 1 ? ' peer' : ' peers') + ' · ' + graph.edges.length + (graph.edges.length === 1 ? ' connection' : ' connections');
+  $('tooltip').hidden = true;
+  dirty = true;
+}
+function drawGraph(time) {
+  if (!ctx) return;
+  const [w,h] = fit(network,ctx);
+  const scale = Math.min(w,h) * .252 * view.zoom;
+  const projectHere = p => project(p,view,w/2,h/2,scale);
+  ctx.strokeStyle = '#426c9b50';
+  ctx.lineWidth = 1;
+  for (let grid = -5; grid <= 5; grid++) {
+    const offset = grid * .38;
+    line(ctx,projectHere({x:offset,y:1.12,z:-1.9}),projectHere({x:offset,y:1.12,z:1.9}));
+    line(ctx,projectHere({x:-1.9,y:1.12,z:offset}),projectHere({x:1.9,y:1.12,z:offset}));
+  }
+  const dots = graph.nodes.map(node => ({...node,...projectHere(node)})).sort((a,b) => a.depth - b.depth);
+  const positions = new Map(dots.map(node => [node.id,node]));
+  targets = [];
+  graph.edges.forEach((edge,i) => {
+    const a = positions.get(edge.s), b = positions.get(edge.t);
+    ctx.strokeStyle = '#7fb4e391';
+    ctx.lineWidth = Math.min(3.6,.8 + Math.log2(Math.max(1,Number(edge.n) || 1)) * .54);
+    if (edge.s === edge.t) {
+      circle(ctx,a.x + 11,a.y - 11,11);
+      ctx.stroke();
+    } else {
+      line(ctx,a,b);
+      const angle = Math.atan2(b.y-a.y,b.x-a.x);
+      const p = {x:a.x + (b.x-a.x) * .7,y:a.y + (b.y-a.y) * .7};
+      line(ctx,p,{x:p.x - 6 * Math.cos(angle + .45),y:p.y - 6 * Math.sin(angle + .45)});
+      line(ctx,p,{x:p.x - 6 * Math.cos(angle - .45),y:p.y - 6 * Math.sin(angle - .45)});
+      if (!motion.matches && rotate) {
+        const t = (time * .00036 + i * .173) % 1;
+        ctx.fillStyle = '#b2eeff';
+        circle(ctx,a.x + (b.x-a.x) * t,a.y + (b.y-a.y) * t,1.9);
+        ctx.fill();
+      }
+    }
+    targets.push({a,b,label:short(edge.s) + ' → ' + short(edge.t) + ' · ' + format(edge.amt) + ' BTC · ' + edge.n + ' tx'});
+  });
+  for (const node of dots) {
+    const color = node.root ? '#70e5ff' : palette[severityOf(score(node.risk))];
+    const r = (node.root ? 10 : 5.5) * node.perspective;
+    const halo = ctx.createRadialGradient(node.x,node.y,0,node.x,node.y,r*3.5);
+    halo.addColorStop(0,color + 'a5'); halo.addColorStop(1,color + '00');
+    ctx.fillStyle = halo;
+    circle(ctx,node.x,node.y,r*3.5); ctx.fill();
+    ctx.fillStyle = color;
+    circle(ctx,node.x,node.y,r); ctx.fill();
+    ctx.fillStyle = '#ffffffa8';
+    circle(ctx,node.x-r*.23,node.y-r*.23,r*.24); ctx.fill();
+    const tx = node.x + r + 8, ty = node.y - r - 4;
+    if (node.root) {
+      ctx.font = '11px monospace';
+      ctx.textBaseline = 'bottom';
+      const label = 'Selected wallet', width = ctx.measureText(label).width;
+      ctx.fillStyle = '#0a1425e8';
+      ctx.fillRect(tx-4,ty-15,width+8,19);
+      ctx.fillStyle = color; ctx.fillText(label,tx,ty);
+    }
+    targets.push({x:node.x,y:node.y,r:r+5,label:node.id + ' · Risk ' + score(node.risk)});
+  }
+}
+function getTarget(x,y) {
+  return targets.slice().reverse().find(target => {
+    if (!target.a) return Math.hypot(target.x-x,target.y-y) <= target.r;
+    const {a,b} = target;
+    if (a === b) return Math.abs(Math.hypot(x-a.x-11,y-a.y+11)-11) < 5;
+    const dx = b.x-a.x, dy = b.y-a.y;
+    const t = Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy)));
+    return Math.hypot(x-a.x-t*dx,y-a.y-t*dy)<5;
+  });
+}
+function hover(event) {
+  const rect = network.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
+  const target = getTarget(x,y), tip = $('tooltip');
+  tip.hidden = !target;
+  if (!target) return;
+  tip.textContent = target.label;
+  tip.style.left = Math.max(6,Math.min(x+12,rect.width-tip.offsetWidth-6)) + 'px';
+  tip.style.top = Math.max(6,Math.min(y+10,rect.height-tip.offsetHeight-6)) + 'px';
+}
+function setRotate(value) {
+  rotate = value;
+  $('rotate').setAttribute('aria-pressed',String(value));
+  $('rotate').style.borderColor = value ? '#70e5ff' : '';
+  dirty = true;
+}
+function adjust(dx,dy) {
+  view.yaw += dx;
+  view.pitch = Math.max(-1.4,Math.min(1.4,view.pitch + dy));
+  dirty = true;
+}
+function zoom(factor) {
+  view.zoom = Math.max(.55,Math.min(2.1,view.zoom * factor));
+  dirty = true;
+}
+$('zoom-in').onclick = () => zoom(1.2);
+$('zoom-out').onclick = () => zoom(1/1.2);
+$('reset').onclick = () => {
+  Object.assign(view,{yaw:-.36,pitch:.30,zoom:1});
+  setRotate(false);
+};
+$('rotate').onclick = () => setRotate(!rotate);
+network.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || pointer) return;
+  pointer = {id:event.pointerId,x:event.clientX,y:event.clientY};
+  network.setPointerCapture(event.pointerId);
+  network.classList.add('grabbed');
+  $('tooltip').hidden = true;
+  setRotate(false);
+});
+network.addEventListener('pointermove', event => {
+  if (!pointer) return hover(event);
+  if (pointer.id !== event.pointerId) return;
+  adjust((event.clientX-pointer.x)*.009,(event.clientY-pointer.y)*.008);
+  pointer.x = event.clientX;
+  pointer.y = event.clientY;
+});
+for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+  network.addEventListener(type,event => {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    pointer = null;
+    network.classList.remove('grabbed');
+  });
+}
+network.addEventListener('pointerleave',() => { $('tooltip').hidden = true; });
+network.addEventListener('keydown',event => {
+  const directions = {ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,-.12],ArrowDown:[0,.12]};
+  if (!Object.hasOwn(directions,event.key)) return;
+  event.preventDefault();
+  setRotate(false);
+  adjust(...directions[event.key]);
+});
+motion.addEventListener('change',() => setRotate(!motion.matches));
+const observer = new ResizeObserver(() => { dirty = true; });
+observer.observe(hero);
+observer.observe(network);
+let previous = 0;
+function animate(time) {
+  const step = previous ? Math.min(time-previous,32) : 0;
+  previous = time;
+  if (rotate && graph.nodes.length) {
+    view.yaw = (view.yaw + step * .00027) % TAU;
+    dirty = true;
+  }
+  if (!motion.matches || dirty) drawBanner(time);
+  if (dirty) {
+    drawGraph(time);
+    dirty = false;
+  }
+  requestAnimationFrame(animate);
+}
+setRotate(rotate);
+requestAnimationFrame(animate);
+loadAlerts();
+</script>
+</body>
+</html>
