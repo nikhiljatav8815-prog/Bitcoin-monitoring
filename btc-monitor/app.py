@@ -1,14 +1,17 @@
 import os
+from tempfile import TemporaryDirectory
+from pathlib import Path
 from flask import Flask, jsonify, request, render_template
 from pipeline import analyze
 
 app = Flask(__name__); S = {}
-os.makedirs("uploads", exist_ok=True)
 
 def run(path):
-    S.clear(); S.update(analyze(path))
+    result = analyze(path)
+    S.clear(); S.update(result)
 
-if os.path.exists("data/sample.csv"): run("data/sample.csv")
+sample = Path(__file__).resolve().parent / "data" / "sample.csv"
+if sample.is_file(): run(str(sample))
 
 @app.route("/")
 def index(): return render_template("index.html")
@@ -18,10 +21,14 @@ def upload():
     f = request.files.get("file")
     if f is None or not f.filename:
         return jsonify(error="Choose a CSV, JSON or XML file."), 400
-    path = os.path.join("uploads", os.path.basename(f.filename))
-    f.save(path)
+    ext = Path(f.filename).suffix.lower()
+    if ext not in {".csv", ".json", ".xml"}:
+        return jsonify(error="Choose a CSV, JSON or XML file."), 400
     try:
-        run(path)
+        with TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "dataset" + ext)
+            f.save(path)
+            run(path)
     except Exception as ex:
         return jsonify(error=str(ex)), 400
     return jsonify(ok=True, wallets=len(S["alerts"]))
